@@ -78,6 +78,47 @@ describe('skill tool names and sign-in', () => {
   });
 });
 
+describe('skill matches the MCP server', () => {
+  const skill = read('skills/trypost/SKILL.md');
+  const tools = toolNames(skill);
+
+  test('documents the note mention and reaction tools', () => {
+    for (const tool of ['list-post-note-mentionables-tool', 'add-post-note-reaction-tool', 'remove-post-note-reaction-tool']) {
+      assert.ok(tools.has(tool), `${tool} is missing`);
+    }
+    assert.ok(skill.includes('`@[user:id]`') && skill.includes('`@[everyone]`'));
+  });
+
+  test('lists every poll content type and its meta', () => {
+    for (const type of ['`x_poll`', '`threads_poll`', '`mastodon_poll`', '`poll` `{options, duration_minutes, multiple, hide_totals}`']) {
+      assert.ok(skill.includes(type), `${type} is missing`);
+    }
+  });
+
+  test('documents thread replies on Threads and comments on LinkedIn and Instagram', () => {
+    assert.ok(skill.includes('**X, Bluesky, Mastodon, Threads**'));
+    assert.ok(skill.includes('**LinkedIn (profile or page)**'));
+    assert.ok(skill.includes('**Instagram feed posts and reels**'));
+  });
+
+  test('lists every webhook event', () => {
+    const events = ['created', 'scheduled', 'unscheduled', 'published', 'deleted_on_network', 'restored', 'failed', 'deleted'];
+
+    for (const event of events) {
+      assert.ok(skill.includes(`\`post.${event}\``), `post.${event} is missing`);
+    }
+  });
+
+  test('names the write tools that are not marked destructive', () => {
+    const line = skill.split('\n').find((text) => text.startsWith('10. ')) ?? '';
+
+    for (const tool of ['add-post-note-reaction-tool', 'request-media-upload-tool', 'send-webhook-test-tool', 'create-pinterest-board-tool', 'create-repurpose-tool']) {
+      assert.ok(line.includes(`\`trypost:${tool}\``), `${tool} is missing`);
+    }
+    assert.ok(!line.includes('except `trypost:delete-repurpose-tool`'), 'delete-repurpose-tool is destructive');
+  });
+});
+
 describe('setup skill', () => {
   const setup = read('skills/setup/SKILL.md');
   const { name, description = '' } = frontMatter('skills/setup/SKILL.md');

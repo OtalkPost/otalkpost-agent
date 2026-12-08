@@ -69,13 +69,13 @@ Accounts with `status` `token_expired` or `disconnected` must be reconnected in 
 | `facebook` | Facebook Page | `facebook_post`, `facebook_reel`, `facebook_story` | 10000 |
 | `linkedin` | LinkedIn profile | `linkedin_post` | 3000 |
 | `linkedin-page` | LinkedIn Page | `linkedin_page_post` | 3000 |
-| `x` | X | `x_post` | 280 (25000 for accounts with `long_posts`) |
-| `threads` | Threads | `threads_post`, `threads_ghost_post` | 500 |
+| `x` | X | `x_post`, `x_poll` | 280 (25000 for accounts with `long_posts`; a poll question stays at 280) |
+| `threads` | Threads | `threads_post`, `threads_ghost_post`, `threads_poll` | 500 |
 | `tiktok` | TikTok | `tiktok_video`, `tiktok_photo` | 2200 |
 | `youtube` | YouTube | `youtube_short` | 5000 |
 | `pinterest` | Pinterest | `pinterest_pin`, `pinterest_video_pin`, `pinterest_carousel` | 800 |
 | `bluesky` | Bluesky | `bluesky_post` | 300 |
-| `mastodon` | Mastodon | `mastodon_post` | 500 |
+| `mastodon` | Mastodon | `mastodon_post`, `mastodon_poll` | 500 |
 | `telegram` | Telegram | `telegram_post` | 4096 |
 | `discord` | Discord | `discord_message` | 2000 |
 | `google_business` | Google Business Profile | `google_business_post` | 1500 |
@@ -100,6 +100,7 @@ The account's real limit is `max_content_length` in `trypost:list-social-account
 | `pinterest_pin` / `pinterest_video_pin` | Required. One image / one video |
 | `pinterest_carousel` | Required. 2 to 5 images |
 | `google_business_post` | Optional. One image |
+| `x_poll`, `threads_poll`, `mastodon_poll` | None. The post text is the question; attaching media is refused |
 
 When `content_type` is omitted it is chosen like the web composer: Pinterest picks video pin / carousel / pin from the media, TikTok picks `tiktok_photo` for images only, every other network takes its `default_content_type`. Media rules (count, size, duration, aspect ratio, GIF, MOV) never block a draft; they are checked when a post is scheduled, queued or published.
 
@@ -115,21 +116,29 @@ Unknown keys are dropped. Enum values are exact strings. `trypost:update-post-to
 | YouTube | `title` (max 100, no `<` `>`; defaults to the first non-empty line of the text), `description`, `category_id`, `privacy_status` (`public` \| `unlisted` \| `private`), `license`, `notify_subscribers`, `embeddable`, `made_for_kids`, `is_ai_generated` | A title, or text to derive it from |
 | Google Business | `topic_type` (`STANDARD` \| `EVENT` \| `OFFER`), `call_to_action` `{action_type, url}` (`NONE`, `BOOK`, `ORDER`, `SHOP`, `LEARN_MORE`, `SIGN_UP`, `CALL`; `url` needed unless `NONE`/`CALL`; not on `OFFER`), `event` `{title, start_date, end_date, start_time, end_time}`, `offer` `{coupon_code, redeem_online_url, terms_conditions}` | `event` on `EVENT` and `OFFER` |
 | Instagram | `is_ai_generated`, `collaborators` (up to 3 usernames; not on stories), reels only: `share_to_feed`, `trial_graduation` (`MANUAL` \| `SS_PERFORMANCE`; not with collaborators), `audio` | — |
-| X, Bluesky, Mastodon | `thread_replies` (see Threads below). X also `is_ai_generated`; Mastodon also `spoiler_text` (content warning, counts toward the 500) | — |
-| Threads | `topic_tag` (1–50 characters, no `.` or `&`) | — |
+| X, Bluesky, Mastodon | `thread_replies` (see below). X also `is_ai_generated`; Mastodon also `spoiler_text` (content warning, counts toward the 500) | — |
+| Threads | `topic_tag` (1–50 characters, no `.` or `&`), `thread_replies` | — |
+| X, Threads, Mastodon polls | `poll` `{options, duration_minutes, multiple, hide_totals}`: 2 to 4 distinct options (up to 25 characters on X and Threads, 50 on Mastodon); `duration_minutes` 5–10080 on X, 5–43200 on Mastodon, none on Threads (the network sets it); `multiple` and `hide_totals` on Mastodon only | `poll` with at least 2 options, plus `duration_minutes` on X and Mastodon, and text as the question |
+| LinkedIn, Instagram | `thread_replies`: one text-only comment (see below) | — |
 | Facebook, Bluesky, LinkedIn | `link_preview` (`false` publishes the link without a preview card) | — |
 | LinkedIn, LinkedIn Page | `document_title` (max 300, for PDF posts) | — |
 | Telegram, Facebook reels and stories | none | — |
 
-Every scheduled or published post also needs text or media.
+Every scheduled or published post also needs text or media; a poll needs text and takes no media. Poll rules (media, repeated or extra options, option length, duration) are checked on every save, drafts included.
 
 **Instagram music**: `meta.audio` works only on `instagram_reel` posts from an `instagram-facebook` account. Find a track with `trypost:search-instagram-audio-tool` and pass `{id}` (optional `title`, `artist`, `cover_url`, `preview_url`, `audio_volume` / `video_volume` 0–100). On an `instagram` account it is refused.
 
-**Per-media settings** (`media[].meta`): `alt_text` (max 2000), `user_tags` (Instagram feed images: up to 20 `{username, x, y}`, x/y from 0 to 1), `cover_offset_ms` (video cover frame where `supports_video_cover`).
+**Per-media settings** (`media[].meta`): `alt_text` (max 2000; sent for images where `supports_alt_text` and for videos where `supports_video_alt_text`: Mastodon, Bluesky, Threads, Discord), `user_tags` (Instagram feed images: up to 20 `{username, x, y}`, x/y from 0 to 1), `cover_offset_ms` (video cover frame where `supports_video_cover`), `cover` (an image as the video cover where `supports_custom_video_cover`: Instagram Reels, YouTube Shorts, Facebook feed videos and Facebook Reels; given as `{upload_token}`, `{url}` or `{id}`; upload it at 9:16, or at the video's ratio for a Facebook feed video), `cover_source` (`frame` \| `image`; `image` when `cover` is sent without it). A Facebook Reel cover needs the channel's `facebook_reel_cover` permission.
 
-### Threads (X, Bluesky, Mastodon)
+### Thread replies and comments
 
-`meta.thread_replies` holds up to 24 replies published under the post, each `{text, media}` (up to 4 media items by `url`, `id` or `upload_token`) or a plain string for text only. Each reply needs text or media, fits the account's text limit, and follows the media rules of a post on that network.
+`meta.thread_replies` means a different thing per network:
+
+- **X, Bluesky, Mastodon, Threads**: a thread of up to 24 replies published under the post, each `{text, media}` (up to 4 media items, 10 on Threads, by `url`, `id` or `upload_token`) or a plain string for text only. Each reply needs text or media, fits the account's text limit, and follows the media rules of a post on that network. On X, Mastodon and Threads a reply may also carry a `poll` (the keys of `meta.poll`, its text being the question); on X and Mastodon it needs `duration_minutes`. A `threads_ghost_post` takes no replies.
+- **LinkedIn (profile or page)**: one text-only reply, published as a comment from the same author.
+- **Instagram feed posts and reels**: one text-only first comment, up to 2,200 characters. Stories take no comment.
+
+A post with `thread_replies` cannot be scheduled or published while `thread_replies` is in the channel's `missing_permissions` (`trypost:list-social-accounts-tool`); a workspace admin reconnects the account to grant it.
 
 ## Tools
 
@@ -150,7 +159,11 @@ Every scheduled or published post also needs text or media.
 | `trypost:reject-post-tool` | Back to draft for its author; no reason stored |
 | `trypost:set-post-recurrence-tool` | Scheduled post repeats every `interval` (1–365) `frequency` (`day` \| `week` \| `month` \| `year`), `times` (1–100) more times; last occurrence on or before 2037-12-31 |
 | `trypost:clear-post-recurrence-tool` | Stops repeating; the post keeps its time |
-| `trypost:list-post-notes-tool` / `trypost:create-post-note-tool` / `trypost:update-post-note-tool` / `trypost:delete-post-note-tool` | Internal team comments, never published. `body` max 2000. Only the author edits or deletes a note |
+| `trypost:list-post-notes-tool` | Internal team comments, never published, newest first. Each note has `id`, `body`, `author`, `mentions[]`, `reactions[]` (`{emoji, count, users}`), `created_at`, `updated_at`. On a post pending approval only the approvers and the member who asked see its notes |
+| `trypost:list-post-note-mentionables-tool` | `post_id`. Members who can see the post, the caller included: `{id, name, photo_url, timezone}` |
+| `trypost:create-post-note-tool` / `trypost:update-post-note-tool` | `post_id`, `body` (max 2000; `note_id` to edit). `@[user:id]` mentions a member, `@[everyone]` everyone who sees the post; a mention of someone who cannot see it is removed. Mentioned members get a mention email; on create the post's author, the member who asked for approval and earlier note writers get a new-note email; an edit emails only newly mentioned members. Only the author edits a note |
+| `trypost:delete-post-note-tool` | `post_id`, `note_id`. Deletes the note with its reactions; only its author can. Nobody is emailed |
+| `trypost:add-post-note-reaction-tool` / `trypost:remove-post-note-reaction-tool` | `post_id`, `note_id`, `emoji` (exactly one emoji). Reacting twice with the same emoji or removing a reaction you never made changes nothing; only your own reaction is removed. Nobody is emailed. Returns the note with its reactions |
 
 ### Media
 
@@ -170,7 +183,7 @@ Accepted files: JPEG, PNG, GIF, WebP (HEIC/HEIF when the server can convert), MP
 
 | Tool | Notes |
 |---|---|
-| `trypost:list-social-accounts-tool` | `id`, `platform`, `display_name`, `username`, `status`, `timezone`, `posting_goal`, `has_posting_schedule`, `max_content_length`, `long_posts`, `verified_badge` |
+| `trypost:list-social-accounts-tool` | `id`, `platform`, `display_name`, `username`, `status`, `timezone`, `posting_goal`, `has_posting_schedule`, `max_content_length`, `long_posts`, `verified_badge`, `missing_permissions` (`publish`, `thread_replies`, `followers`, `post_insights`, `post_history`, `facebook_reel_cover`: granted only when a workspace admin reconnects the account; a post that needs a missing one cannot be scheduled or published) |
 | `trypost:get-posting-schedule-tool` | `account_id`. Time zone, weekly goal, seven days of local times (day 0 = Sunday) |
 | `trypost:update-posting-schedule-tool` | `account_id`, `timezone` (IANA), `posting_goal` (1–28 or null), `posting_schedule` (7 `{day, enabled, times[]}`, max 4 `HH:mm` per day, or null to clear) |
 | `trypost:generate-posting-schedule-tool` | `account_id`, `mode` (`goal` \| `recommended`), `goal` (1–28). Builds from the network's recommended windows; replaces the schedule |
@@ -194,7 +207,7 @@ Ranges: `range` `7d` \| `30d` (default) \| `mtd` \| `custom` with `start` / `end
 
 | Tool | Notes |
 |---|---|
-| `trypost:get-analytics-report-tool` | Workspace summary, follower and post charts, top posts, per-account performance. Optional `channels[]` |
+| `trypost:get-analytics-report-tool` | Workspace summary, follower and post charts, top posts, per-account performance. Optional `channels[]`, `labels[]` and `untagged` (post metrics only; followers stay account-wide) |
 | `trypost:get-analytics-publication-tool` | `publication_id` from the report's top posts, including posts imported from the network |
 | `trypost:get-channel-insights-tool` | `account_id`; summary, metrics and series vs the previous range, plus 12-month follower `growth`. Filters `labels[]`, `untagged`, `types[]` |
 | `trypost:list-channel-publications-tool` | `account_id`; best posts ranked by `sort`, `period` `current` \| `previous`, top 50, paginated |
@@ -224,11 +237,11 @@ Watches one Instagram or Facebook account for one format (`reel`, `video`, `stor
 | `trypost:list-labels-tool`, `trypost:create-label-tool`, `trypost:update-label-tool`, `trypost:delete-label-tool` | `name`, `color` (`#RRGGBB`). Deleting detaches the label from posts |
 | `trypost:list-signatures-tool`, `trypost:create-signature-tool`, `trypost:update-signature-tool`, `trypost:delete-signature-tool` | `name`, `content`. A signature is never added automatically: append its content to the post text |
 | `trypost:get-workspace-tool` | Current workspace and the caller's `me` flags |
-| `trypost:list-content-types-tool` | Per platform: `allowed_media_types`, `default_content_type`, `max_content_length`, `max_hashtags`, `alt_text_max_length`, `required_meta`. Per content type: media counts, accepted types, GIF/MOV, byte caps, duration, aspect ratios, `captionless`, `document_must_be_alone`, `supports_thread_replies` |
+| `trypost:list-content-types-tool` | Per platform: `allowed_media_types`, `default_content_type`, `max_content_length`, `max_hashtags`, `alt_text_max_length`, `required_meta`. Per content type: media counts, accepted types, GIF/MOV, byte caps, duration, aspect ratios, `supports_alt_text`, `supports_video_alt_text`, `supports_user_tags`, `supports_video_cover`, `supports_custom_video_cover`, `captionless`, `document_must_be_alone`, `supports_thread_replies`, `max_thread_replies` |
 
 ### Webhooks (admins)
 
-Events: `post.created`, `post.scheduled`, `post.unscheduled`, `post.published`, `post.failed`, `post.deleted`. Each delivery is a JSON POST signed in `X-Webhook-Signature` (HMAC-SHA256 hex of the body). After 5 failed deliveries in a row the webhook is `paused`.
+Events: `post.created`, `post.scheduled`, `post.unscheduled`, `post.published`, `post.deleted_on_network`, `post.restored`, `post.failed`, `post.deleted`. Each delivery is a JSON POST signed in `X-Webhook-Signature` (HMAC-SHA256 hex of the body). After 5 failed deliveries in a row the webhook is `paused`.
 
 `trypost:list-webhooks-tool` (no secrets), `trypost:get-webhook-tool` (includes `signing_secret`), `trypost:create-webhook-tool` (`endpoint` public URL, `events[]`; created enabled; no test sent), `trypost:update-webhook-tool` (`endpoint`, `events`, `status` `enabled` \| `disabled`; re-enabling resets failures), `trypost:delete-webhook-tool` (with its logs), `trypost:send-webhook-test-tool` (signed `webhook.test` ping, no log), `trypost:rotate-webhook-secret-tool` (old secret stops at once), `trypost:list-webhook-logs-tool`, `trypost:replay-webhook-log-tool` (`webhook_id`, `log_id`; new delivery even when paused or disabled).
 
@@ -250,11 +263,11 @@ When `me.requires_approval` is true, scheduling, queueing or publishing stores t
 
 1. One post = one channel. For several channels use `trypost:create-posts-tool`; each result is a separate post sharing `post_group_id`.
 2. `trypost:create-post-tool` defaults to `draft`. Send `status: scheduled` / `publishing`, or call `trypost:publish-post-tool`.
-3. TikTok `privacy_level`, Pinterest `board_id`, Discord `channel_id`, YouTube title, and Google Business `event` (EVENT/OFFER) are required before scheduling or publishing.
+3. TikTok `privacy_level`, Pinterest `board_id`, Discord `channel_id`, YouTube title, Google Business `event` (EVENT/OFFER) and a poll's `meta.poll` are required before scheduling or publishing.
 4. The text limit is per account: an X account without `long_posts` is 280. Instagram allows at most 5 hashtags. Stories send no text.
 5. `trypost:update-post-tool` `media[]` and `label_ids[]` replace the lists; `meta` merges.
 6. Instagram music needs an `instagram-facebook` account and an `instagram_reel`.
 7. YouTube is Shorts only (`youtube_short`, one video up to 3 minutes).
 8. Facebook is a Page, not a personal profile. Google Business Profile posts take at most one image.
 9. MCP cannot connect channels, generate content with AI, convert ideas into posts, or manage templates, members or billing; use the web app.
-10. `trypost:publish-post-tool`, `trypost:approve-post-tool`, `trypost:rotate-webhook-secret-tool` and the delete tools (except `trypost:delete-repurpose-tool`) are marked destructive; read tools are marked read-only.
+10. Read tools (`list-*`, `get-*`, `trypost:preview-post-tool`, `trypost:search-instagram-audio-tool`) are marked read-only. Every other tool is marked destructive except `trypost:add-post-note-reaction-tool`, `trypost:request-media-upload-tool`, `trypost:send-webhook-test-tool`, `trypost:create-pinterest-board-tool`, `trypost:create-repurpose-tool` and the create tools for ideas, idea stages, labels, signatures, webhooks and API keys.
